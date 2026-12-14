@@ -1,0 +1,11 @@
+{
+    "display_name": "Name Dealer",
+    "loading_order": 70,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "",
+    "author": "local",
+    "version": "1.0.0",
+    "homePage": ""
+}
