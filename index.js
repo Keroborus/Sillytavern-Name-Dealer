@@ -89,7 +89,8 @@ const label = (k) => data.categories[k]?.label || k;
 const usable = (k) => !!data.categories[k] && P.hasNames(data, k);
 function lastTracker() {
     const chat = ctx().chat || [];
-    for (let i = chat.length - 1; i >= 0; i--) { const t = chat[i]?.tracker; if (t && typeof t === 'object' && t.Location) return t; }
+    // 2026-12-24: through Scribe when it's there (same shape), else Tracker Enhanced's message.tracker
+    for (let i = chat.length - 1; i >= 0; i--) { const t = globalThis.Scribe?.trackerOf ? globalThis.Scribe.trackerOf(chat[i]) : chat[i]?.tracker; if (t && typeof t === 'object' && t.Location) return t; }
     return null;
 }
 /** The kind this chat uses now, and why. */
@@ -428,6 +429,8 @@ function paneSettings() {
     return `<section class="nd-box">
         <label class="nd-toggle ${s.enabled ? 'is-on' : ''}"><input type="checkbox" data-set="enabled" ${s.enabled ? 'checked' : ''}>${icon('fa-power-off')} Deal names before each reply</label>
         <label class="nd-field nd-num"><span>Names per reply, of each gender</span><input class="nd-input" type="number" min="1" max="8" data-set="count" value="${esc(s.count)}"></label>
+        <label class="nd-field nd-num"><span>Distance from the end of the prompt</span><input class="nd-input" type="number" min="0" max="50" data-set="depth" value="${esc(s.depth)}"></label>
+        <p class="nd-hint">How many messages from the end the name list goes in. 0 is the very last thing the model reads; 1 sits just above the latest message; a bigger number puts it further back, so it's there when a stranger needs a name but doesn't press the model to bring one in.</p>
         <label class="nd-toggle ${s.mentions ? 'is-on' : ''}"><input type="checkbox" data-set="mentions" ${s.mentions ? 'checked' : ''}>${icon('fa-comment-dots')} Also offer kinds the recent messages mention</label>
         <p class="nd-hint">When the last few messages name a place from a kind's Auto keywords (Asgard, Vanaheim, London…), that kind's names are offered alongside the scene's, so someone from Asgard gets an Asgardian name even in a Brooklyn kitchen. Up to ${MAX_EXTRA} extra kinds; pinned ones come first.</p>
         <label class="nd-field nd-num"><span>Messages to read</span><input class="nd-input" type="number" min="1" max="20" data-set="mentionDepth" value="${esc(s.mentionDepth)}"></label>
@@ -461,6 +464,7 @@ async function onChange(e) {
         else if (k === 'mentions') s.mentions = t.checked;
         else if (k === 'mentionDepth') s.mentionDepth = Math.min(20, Math.max(1, Number(t.value) || 4));
         else if (k === 'count') s.count = Math.min(8, Math.max(1, Number(t.value) || 3));
+        else if (k === 'depth') s.depth = Math.min(50, Math.max(0, Math.round(Number(t.value)) || 0));
         else s[k] = t.value;
         saveCfg(); syncDrawer();
         if (k !== 'profile') render();
@@ -637,6 +641,8 @@ async function generate(k) {
 function syncDrawer() {
     const s = cfg();
     $('#nd_enabled').prop('checked', s.enabled);
+    $('#nd_count').val(s.count);
+    $('#nd_depth').val(s.depth);
     $('#nd_pool').html(kindOptions(s.pool, `<option value="auto" ${s.pool === 'auto' ? 'selected' : ''}>Auto (from the tracker's location)</option>`));
     const chatPool = ctx().chatMetadata?.[ID]?.pool || 'default';
     $('#nd_chat').html(kindOptions(chatPool, `<option value="default" ${chatPool === 'default' ? 'selected' : ''}>Same as above</option><option value="auto" ${chatPool === 'auto' ? 'selected' : ''}>Auto</option>`)).prop('disabled', !ctx().getCurrentChatId());
@@ -649,6 +655,10 @@ function drawerHtml() {
         <label class="checkbox_label"><input id="nd_enabled" type="checkbox"><span>Deal random names for new characters</span></label>
         <label for="nd_pool">New names come from</label><select id="nd_pool" class="text_pole"></select>
         <label for="nd_chat">This chat</label><select id="nd_chat" class="text_pole"></select>
+        <div class="flex-container">
+          <label class="flex1" for="nd_count">Names per reply<input id="nd_count" class="text_pole" type="number" min="1" max="8"></label>
+          <label class="flex1" for="nd_depth" title="How many messages from the end the name list goes in. 0 = the last thing the model reads.">Distance from the end<input id="nd_depth" class="text_pole" type="number" min="0" max="50"></label>
+        </div>
         <div class="flex-container">
           <div class="menu_button menu_button_icon" id="nd_open"><i class="fa-solid fa-list"></i><span>Edit kinds and names</span></div>
           <div class="menu_button menu_button_icon" id="nd_try"><i class="fa-solid fa-dice"></i><span>Show me some names</span></div>
@@ -670,7 +680,10 @@ jQuery(async () => {
         x.saveMetadataDebounced();
         if (isOpen()) render();
     });
-    $('#nd_open').on('click', () => openWindow());
+    // 2026-12-25: through window.NameDealer.open, so Docker (which wraps it to show a docked Name Dealer) sees it
+    $('#nd_count').on('change', function () { cfg().count = Math.min(8, Math.max(1, Number(this.value) || 3)); this.value = cfg().count; saveCfg(); if (isOpen()) render(); });
+    $('#nd_depth').on('change', function () { cfg().depth = Math.min(50, Math.max(0, Math.round(Number(this.value)) || 0)); this.value = cfg().depth; saveCfg(); if (isOpen()) render(); });
+    $('#nd_open').on('click', () => (window.NameDealer?.open || openWindow)());
     $('#nd_try').on('click', async () => {
         await readBook();
         $('#nd_out').html(drawAll().map((d) => `<small><b>${esc(label(d.key))}</b><br>Women: ${esc(d.f.join(', '))}<br>Men: ${esc(d.m.join(', '))}</small>`).join('<br>'));
@@ -680,6 +693,11 @@ jQuery(async () => {
     $('#extensionsMenu').append($b);
 
     c.eventSource.on(c.eventTypes.GENERATION_STARTED, onStart);
+    // 1.1.2: GENERATION_STARTED comes before your new message is added. SillyTavern calls this one (manifest
+    // generate_interceptor) after it, so names, places and kinds you just mentioned count.
+    globalThis.nameDealerInterceptor = async (_chat, _size, _abort, type) => {
+        try { await onStart(type); } catch (e) { console.warn(LOG, 'names not drawn', e); }
+    };
     c.eventSource.on(c.eventTypes.CHAT_CHANGED, () => { setPrompt(''); syncDrawer(); if (isOpen()) render(); });
     c.SlashCommandParser.addCommandObject(c.SlashCommand.fromProps({
         name: 'names',
@@ -698,10 +716,11 @@ jQuery(async () => {
     }));
     c.SlashCommandParser.addCommandObject(c.SlashCommand.fromProps({
         name: 'namedealer',
-        callback: async () => { openWindow(); return ''; },
+        callback: async () => { (window.NameDealer?.open || openWindow)(); return ''; },
         helpString: 'Opens the Name Dealer window, where kinds of names and their lists are edited.',
     }));
+    // published before the lists load, so extensions that wrap open (Docker) find it in time
+    window.NameDealer = { open: openWindow, draw: (key) => (key ? draw(key) : drawAll()) };
     await loadData();
     syncDrawer();
-    window.NameDealer = { open: openWindow, draw: (key) => (key ? draw(key) : drawAll()) };
 });

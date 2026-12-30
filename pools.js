@@ -284,7 +284,8 @@ export function countNames(data, key, seen = new Set()) {
 }
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const hasWord = (text, w) => new RegExp(`(?<![\\p{L}\\p{N}])${esc(w)}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+// no lookbehind (older Safari can't parse it): "start of text or a non-letter" is matched instead
+const hasWord = (text, w) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc(w)}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 
 /** Which category Auto picks for the scene: the first, from the top of the list, whose keywords match. Null when none do. */
 export function poolForScene(data, location = '', time = '') {
@@ -321,7 +322,7 @@ export function poolsMentioned(data, text = '') {
         const kws = c.auto.split(/[,\n]+/).map((k) => k.trim()).filter(Boolean);
         for (const k of kws) if (k.startsWith('!')) x = x.replace(new RegExp(esc(k.slice(1).trim()), 'giu'), ' ');
         const hit = kws.some((k) => !k.startsWith('!') && !/^\d{3,4}\s*-\s*\d{3,4}$/.test(k) && k.length > 2
-            && new RegExp(`(?<![\\p{L}\\p{N}])${esc(k)}(?:ians?|ans?|ish|ic|ese|s)?(?![\\p{L}\\p{N}])`, 'iu').test(x));
+            && new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc(k)}(?:ians?|ans?|ish|ic|ese|s)?(?![\\p{L}\\p{N}])`, 'iu').test(x));
         if (hit) out.push(key);
     }
     return out;

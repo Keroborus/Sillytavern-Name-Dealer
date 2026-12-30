@@ -20,6 +20,13 @@ Names are never dealt if they:
 
 A drawn set also avoids repeating a first letter or a surname, so the names don't sound alike. When several kinds are on offer, no name appears in two lists.
 
+## Where the names go in the prompt
+
+Two settings, in the Name Dealer window under **Settings** and in its Extensions panel:
+
+- **Names per reply:** how many women's and men's names each list holds (1–8, default 3).
+- **Distance from the end of the prompt:** how many messages from the end the name list is placed (0–50, default 1). At 0 it's the very last thing the model reads; at 1 it sits just above the latest message. A bigger number, like 4, keeps the names available when the story needs a stranger without making them the last thing the model sees, which can tempt some models to bring new people in.
+
 ## Choosing the kind of names
 
 Pick where new names come from in the Name Dealer window, or under Extensions → Name Dealer:
